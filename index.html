@@ -1,0 +1,86 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Đấu đề</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#14306b;--paper:#fff;--bg:#e8eefb;--line:#b9c6e6;--red:#c62839;--green:#177245}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Be Vietnam Pro',system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:16px}h1{font-size:2.2rem;margin:8px 0}
+section{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:16px;margin:12px 0}
+input,select{width:100%;font:inherit;padding:10px;margin:4px 0 12px;border:1px solid var(--line);border-radius:4px}
+button{font:600 1rem inherit;font-family:inherit;padding:12px 18px;border:2px solid var(--ink);border-radius:4px;background:var(--ink);color:#fff;cursor:pointer}
+button:disabled{opacity:.45}
+.opt{display:flex;gap:12px;width:100%;text-align:left;background:none;color:var(--ink);border:2px solid var(--line);border-radius:6px;padding:10px;margin:8px 0;font-weight:400}
+.opt.on{border-color:var(--ink);background:#dce6ff}.opt.ok{border-color:var(--green);background:#dff3e8}.opt.no{border-color:var(--red);background:#fbe3e6}
+.opt b{flex:0 0 30px;height:30px;border:2px solid var(--ink);border-radius:50%;text-align:center;line-height:26px}
+.opt.on b{background:var(--ink);color:#fff}.opt.ok b{background:var(--green);border-color:var(--green);color:#fff}
+.opt.no b{background:var(--red);border-color:var(--red);color:#fff}.opt:disabled{opacity:1}
+header{position:sticky;top:0;background:var(--ink);color:#fff;padding:10px 16px;display:flex;justify-content:space-between;font-weight:600}
+#clock{font-size:1.4rem;font-variant-numeric:tabular-nums}img{max-width:100%}.code{font-size:3rem;font-weight:800;letter-spacing:8px}
+</style></head><body><div id="app"></div><script src="/socket.io/socket.io.js"></script><script>
+const socket = io(), app = document.getElementById('app'), $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+let S, end, saved; try { saved = JSON.parse(sessionStorage.getItem('room')); } catch {}
+const keep = r => { if (r.error) return alert(r.error); saved = r; sessionStorage.setItem('room', JSON.stringify(r)); };
+function home() {
+  app.innerHTML = `<main><h1>Đấu đề</h1><p>Cùng làm một đề, cùng một đồng hồ. Ai đúng nhiều hơn thì thắng.</p>
+  <label>Tên của bạn<input id="name" maxlength="20"></label>
+  <section><h3>Vào phòng</h3><input id="code" inputmode="numeric" placeholder="Mã 4 số"><button id="join">Vào phòng</button></section>
+  <section><h3>Tạo phòng</h3><label>Đề thi (.docx)<input id="file" type="file" accept=".docx"></label>
+  <label>Số người tối đa<select id="max">${[2,3,4,5,6].map(n => `<option>${n}</option>`).join('')}</select></label>
+  <label>Thời gian làm bài (phút)<input id="min" type="number" value="15" min="1" max="180"></label>
+  <button id="create">Tạo phòng</button></section></main>`;
+  $('join').onclick = () => socket.emit('join', { name: $('name').value, code: $('code').value.trim() }, keep);
+  $('create').onclick = async () => {
+    const f = $('file').files[0];
+    if (!f) return alert('Chọn file Word trước.');
+    if (f.size > 5e6) return alert('File lớn hơn 5 MB. Hãy nén bớt ảnh.');
+    socket.emit('create', { name: $('name').value, max: $('max').value, minutes: $('min').value, file: await f.arrayBuffer() }, keep);
+  };
+}
+function paper(ended) {
+  return S.questions.map((q, i) => `<section><p><b>Câu ${i + 1}.</b> ${q.text}</p>${q.options.map((o, a) => {
+    const c = S.status === 'lobby' ? (a === q.answer ? 'ok' : '') : ended ? (a === q.answer ? 'ok' : S.mine[i] === a ? 'no' : '') : (S.mine[i] === a ? 'on' : '');
+    return `<button class="opt ${c}" data-q="${i}" data-a="${a}" ${ended || S.done ? 'disabled' : ''}><b>${'ABCDEF'[a]}</b><span>${o}</span></button>`;
+  }).join('')}</section>`).join('');
+}
+socket.on('state', s => {
+  const same = S && S.code === s.code && S.status === s.status && s.status === 'playing' && S.done === s.done;
+  S = s;
+  const who = s.players.map(p => `<div>${esc(p.name)}${p.host ? ' (chủ phòng)' : ''}: ${p.done ? 'đã nộp' : p.online ? 'đang ở trong phòng' : 'mất kết nối'}</div>`).join('');
+  if (s.status === 'playing') end = Date.now() + s.left;
+  if (same) return $('who').innerHTML = who;
+  if (s.status === 'lobby') {
+    app.innerHTML = `<main><section><p>Gửi mã này cho bạn bè</p><div class="code">${s.code}</div>
+    <p>${s.total} câu, ${s.minutes} phút, ${s.players.length}/${s.max} người</p>${who}</section>
+    ${s.host ? `<button id="start" ${s.players.length < 2 || s.questions.some(q => q.answer < 0) ? 'disabled' : ''}>Bắt đầu thi</button><p>Bấm vào ô đáp án đúng của từng câu. Còn ${s.questions.filter(q => q.answer < 0).length} câu chưa chọn.</p>${paper()}` : '<p>Chờ chủ phòng bắt đầu.</p>'}</main>`;
+    if (s.host) $('start').onclick = () => socket.emit('start');
+  } else if (s.status === 'playing') {
+    app.innerHTML = `<header><span id="count"></span><span id="clock"></span></header><main><section id="who">${who}</section>
+    ${paper()}<button id="submit" ${s.done ? 'disabled' : ''}>${s.done ? 'Đã nộp bài, chờ mọi người' : 'Nộp bài'}</button></main>`;
+    $('submit').onclick = () => confirm(`Bạn đã làm ${Object.keys(S.mine).length}/${S.total} câu. Nộp bài?`) && socket.emit('submit');
+    tick();
+  } else {
+    app.innerHTML = `<main><h1>Kết quả</h1><section>${s.ranking.map(r =>
+      `<h3>Hạng ${1 + s.ranking.filter(x => x.score > r.score).length}: ${esc(r.name)}, đúng ${r.score}/${s.total}</h3>`).join('')}</section>
+    <button id="again">Về trang chủ</button>${paper(true)}</main>`;
+    $('again').onclick = () => { sessionStorage.clear(); location.reload(); };
+  }
+});
+app.onclick = e => {
+  const b = e.target.closest('.opt'); if (!b || b.disabled) return;
+  const q = +b.dataset.q, a = +b.dataset.a;
+  if (S.status === 'lobby') return socket.emit('key', { q, a });
+  S.mine[q] = a; socket.emit('answer', { q, a });
+  document.querySelectorAll(`[data-q="${q}"]`).forEach(x => x.classList.toggle('on', x === b));
+  tick();
+};
+function tick() {
+  if (S?.status !== 'playing' || !$('clock')) return;
+  const t = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+  $('clock').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  $('count').textContent = `Đã làm ${Object.keys(S.mine).length}/${S.total}`;
+}
+setInterval(tick, 500);
+socket.on('connect', () => saved && socket.emit('rejoin', saved, r => { if (r.error) { saved = null; sessionStorage.clear(); home(); } }));
+home();
+</script></body></html>
