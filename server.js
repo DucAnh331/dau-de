@@ -1,6 +1,6 @@
 const express = require('express'), http = require('http'), crypto = require('crypto');
 const { Server } = require('socket.io'), mammoth = require('mammoth');
-const app = express(); app.use(express.static('public'));
+const app = express(); app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
 const srv = http.createServer(app), io = new Server(srv, { maxHttpBufferSize: 6e6 });
 const rooms = new Map();
 
